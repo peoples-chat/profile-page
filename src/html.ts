@@ -5,7 +5,7 @@
 //
 // Both faces are in the page. The server never sees what follows `#`; the page's script shows the invite face when an
 // invitation token is there (`assets.ts`).
-import { logo } from "./assets.ts";
+import { logo, qrIcon } from "./assets.ts";
 import type { Config } from "./config.ts";
 import { firstName, initials, type Profile } from "./profile.ts";
 import { en } from "./strings.ts";
@@ -30,6 +30,9 @@ export function renderPage(npub: string, profile: Profile, config: Config, t = e
     .join("");
   const steps = t.steps(profile.name ? firstName(profile.name) : undefined);
   const getApp = esc(config.getApp);
+  // Hidden until the page's script runs: it draws the code in the browser, from the whole address with its `#` part.
+  const showQr = (testid: string, only = "") =>
+    `<button type="button" class="button quiet${only ? ` ${only}` : ""}" data-show-qr aria-haspopup="dialog" aria-controls="qr" hidden data-testid="${testid}">${qrIcon}<span>${esc(t.showQr)}</span></button>`;
   return `<!doctype html>
 <html lang="${t.lang}">
 <head>
@@ -66,6 +69,7 @@ ${steps.map((step, i) => `<li><span class="n" aria-hidden="true">${i + 1}</span>
 <div class="actions">
 <a class="button primary" href="${getApp}" data-get-app data-testid="invite-get-app">${esc(t.inviteGetApp)}</a>
 <a class="button secondary" id="open-invite" href="peopleschat://${npub}" data-testid="invite-open">${esc(t.inviteHaveApp)}</a>
+${showQr("invite-show-qr")}
 </div>
 <p class="note" data-testid="invite-note">${esc(t.inviteNote)}</p>
 <div class="divider" role="presentation"></div>
@@ -77,6 +81,7 @@ ${profile.about ? `<p class="about" data-testid="about">${esc(profile.about)}</p
 <div class="actions">
 <a class="button primary not-invite" href="peopleschat://${npub}" data-testid="open-app">${esc(t.openInApp)}</a>
 <a class="button secondary not-invite" href="${getApp}" data-get-app data-testid="get-app">${esc(t.getApp)}</a>
+${showQr("show-qr", "not-invite")}
 </div>
 <div class="others" aria-label="${esc(t.otherApps)}">
 <a class="button outline" href="marmot://profile/${npub}" data-testid="open-white-noise">${esc(t.openInWhiteNoise)}</a>
@@ -84,6 +89,14 @@ ${profile.about ? `<p class="about" data-testid="about">${esc(profile.about)}</p
 </div>
 </main>
 </div>
+<dialog id="qr" class="qr" aria-labelledby="qr-line" data-testid="qr-dialog">
+<div class="qr-box">
+<canvas id="qr-code" role="img" aria-label="${esc(t.qrLabel)}" data-testid="qr-code"></canvas>
+<p class="qr-too-long" id="qr-too-long" hidden data-testid="qr-too-long">${esc(t.qrTooLong)}</p>
+<p class="qr-line" id="qr-line" data-testid="qr-line">${esc(t.qrLine)}</p>
+<button type="button" class="button outline" id="qr-close" autofocus data-testid="qr-close">${esc(t.close)}</button>
+</div>
+</dialog>
 </body>
 </html>
 `;

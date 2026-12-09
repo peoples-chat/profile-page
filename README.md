@@ -14,6 +14,7 @@ is the `profile-page/` folder of the app's repository, and nothing in it depends
 | --- | --- |
 | `/npub1…`, `/nprofile1…` | The profile face: photo, name, about text, the key with Copy, "Open in peoples.chat" (`peopleschat://<npub>`), "Get peoples.chat", "Open in White Noise" (`marmot://profile/<npub>`) and "Open in Nostr" (`nostr:<npub>`). Open Graph tags, `noindex`. |
 | `/npub1…#<token>` | The invite face, on top of the same page: "Emil Dahl invited you to chat", the three steps, "Get the app", "I already have it" (`peopleschat://<npub>#<token>`) and "Install the app, then open this link again". The key, White Noise and Nostr stay below. The server never sees the part after `#`: a few lines of script on the page read it. |
+| Both faces | "Show QR code", a quiet button under "Get peoples.chat" (profile face) and under "I already have it" (invite face). It opens an overlay with a QR code of exactly the address in the address bar, `#<token>` included, the line "Scan with your phone's camera to open this page there" and Close (Esc and a click outside close it too), so that someone who opened a link on a computer can carry the page to their phone, where the app is. The page's script draws the code in the browser with the page's own encoder (`src/qr.ts`: byte mode, error correction M, a quiet zone of four modules, black on white in both themes). Neither the server nor any other site is asked for it. |
 | `/npub1…/photo` | The profile's photo, fetched by the page, so that the visitor never contacts the photo's host. |
 | `/.well-known/assetlinks.json` | Android App Links, once `ANDROID_CERT_SHA256` is set; 404 until then. |
 | `/.well-known/apple-app-site-association` | iOS universal links, once `APPLE_TEAM_ID` is set; 404 until then. |
@@ -42,11 +43,12 @@ npm install                          # TypeScript and Playwright, for the checks
 npx playwright install chromium      # unless Google Chrome is installed
 npm test                             # every test, against a relay the tests start on this machine
 npm run check                        # the type check
-npm run screenshots -- screenshots   # both faces, phone and computer width, light and dark
+npm run screenshots -- screenshots   # both faces, alone and with Show QR code open, phone and computer width, light and dark
 ```
 
 The tests start their own relay (`test/relay.ts`, NIP-01 in memory) and their own page server, each on a free port, and
-publish signed profiles to that relay. Nothing reaches a public relay.
+publish signed profiles to that relay. Nothing reaches a public relay. The QR tests read the drawn code back with jsQR
+(Apache-2.0), a development dependency the page itself never loads.
 
 ## Settings
 
@@ -83,7 +85,7 @@ Deploying is its own card (#369 and #370 in the app's repository); this is what 
   as for any web request. The page writes no log and sets no cookie. Bunny keeps access logs unless they are turned off
   on the pull zone; turn them off.
 - **Never:** what follows `#` in the link (the invitation token). Browsers do not send it; only the page's script in the
-  visitor's browser reads it, to set the "I already have it" link.
+  visitor's browser reads it, to set the "I already have it" link and to draw "Show QR code".
 - **In memory, for a few minutes:** the profiles it has fetched (public data, signed by their owners), so that a link
   shared in a group chat does not ask the relays once per person. A restart forgets them. Nothing is written to disk.
 - **Relays** see the page's address (not the visitor's) and which key it asked for. **Photo hosts** see the page's
@@ -93,4 +95,5 @@ Deploying is its own card (#369 and #370 in the app's repository); this is what 
 
 ## Licence
 
-AGPL-3.0-only, as the app. See `LICENSE`.
+AGPL-3.0-only, as the app. See `LICENSE`. The QR encoder in `src/qr.ts` is our own, written after the structure of
+Project Nayuki's QR Code generator library (MIT); no code of a library is vendored.

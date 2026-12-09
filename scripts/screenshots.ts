@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// `npm run screenshots -- <folder>`: both faces of the page, at phone (390 px) and computer (1280 px) width, light and
-// dark, against the local relay with the sample person. Into `screenshots/` unless a folder is given.
+// `npm run screenshots -- <folder>`: both faces of the page, alone and with "Show QR code" open, at phone (390 px) and
+// computer (1280 px) width, light and dark, against the local relay with the sample person. Into `screenshots/` unless a folder is given.
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { launch } from "../test/browser.ts";
@@ -28,6 +28,12 @@ try {
         const file = join(folder, `${face}-${size}-${colorScheme}.png`);
         await page.screenshot({ path: file, fullPage: true });
         console.log(file);
+        // The same face with "Show QR code" open: the overlay covers the screen, so the screen is what is shown.
+        await page.getByRole("button", { name: "Show QR code" }).click();
+        await page.getByTestId("qr-dialog").waitFor();
+        const qr = join(folder, `${face}-${size}-${colorScheme}-qr.png`);
+        await page.screenshot({ path: qr });
+        console.log(qr);
         await page.close();
       }
     }

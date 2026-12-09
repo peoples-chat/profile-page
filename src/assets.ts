@@ -2,6 +2,7 @@
 // No White Noise source. The page's style, its few lines of script and the logo, served from the page's own host so
 // that the Content-Security-Policy can allow nothing else. Colours are the design's Moss palette (light and dark, as
 // `m-invited-start.dc.html` and `m-invited-start-dark.dc.html`); the logo is the design's in-app logo (`Main.dc.html`).
+import { qrCode } from "./qr.ts";
 
 const GREEN = "#3A6647";
 const GOLD = "#D4A53A";
@@ -12,6 +13,9 @@ const LOGO_SHAPES = `<path fill="${GREEN}" d="M20 0H48A20 20 0 0 1 68 20V48A20 2
 
 /** The logo inline, for the page's header. */
 export const logo = (size: number) => `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 68 68">${LOGO_SHAPES}</svg>`;
+
+/** A small QR glyph for "Show QR code", in the button's colour. */
+export const qrIcon = `<svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="1.8" y="1.8" width="5.4" height="5.4" rx="1"/><rect x="10.8" y="1.8" width="5.4" height="5.4" rx="1"/><rect x="1.8" y="10.8" width="5.4" height="5.4" rx="1"/><path d="M10.8 10.8h2.4v2.4h-2.4zM13.2 13.2h3v3h-3zM15.6 10.8v.6M10.8 15.6h.6" stroke-linecap="round"/></svg>`;
 
 /** The logo as a file, for the browser's tab. */
 export const favicon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 68 68">${LOGO_SHAPES}</svg>`;
@@ -72,6 +76,19 @@ h1 { margin: 4px 0 0; font-size: 26px; font-weight: 700; text-align: center; ove
   flex-shrink: 0; min-height: 36px; padding: 0 14px; border: 1px solid var(--border); border-radius: 18px; background: var(--card);
   color: var(--link); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer;
 }
+.button.quiet { min-height: 44px; gap: 8px; background: transparent; color: var(--muted); font-size: 15px; }
+.button.quiet:hover { color: var(--text); }
+.qr {
+  width: min(360px, calc(100vw - 32px)); max-height: calc(100vh - 32px); padding: 0; border: 1px solid var(--border); border-radius: 24px;
+  background: var(--card); color: var(--text);
+}
+.qr::backdrop { background: rgba(10, 16, 12, 0.6); }
+.qr-box { display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 24px; text-align: center; }
+/* Dark modules on a white ground with its quiet zone, in both themes, so that a phone's camera reads it. */
+.qr canvas { display: block; width: 100%; max-width: 100%; height: auto; aspect-ratio: 1; border-radius: 8px; background: #FFFFFF; image-rendering: pixelated; }
+.qr-line { margin: 0; font-size: 15.5px; }
+.qr-too-long { margin: 0; color: var(--muted); }
+.qr .button { align-self: stretch; }
 .divider { height: 1px; background: var(--border); margin: 4px 0; }
 .others { display: flex; flex-direction: column; gap: 10px; }
 body.invite .not-invite { display: none !important; }
@@ -85,7 +102,8 @@ body:not(.invite) .only-invite { display: none !important; }
 
 /**
  * Reads what follows `#`, which never reaches the server: an invitation token turns the page into its invite face, and
- * "I already have it" opens the app with it. Also sends "Get the app" to the visitor's platform, and copies the key.
+ * "I already have it" opens the app with it. Also sends "Get the app" to the visitor's platform, copies the key, and
+ * draws "Show QR code" from the whole address, `#` part included, with the encoder of `qr.ts`.
  */
 export const script = `(() => {
   const body = document.body;
@@ -125,5 +143,49 @@ export const script = `(() => {
     clearTimeout(timer);
     timer = setTimeout(() => (copy.textContent = copy.dataset.copy), 2000);
   });
+
+  // "Show QR code": the whole address, with what follows #, drawn here in the browser and never sent anywhere.
+  const qrCode = ${qrCode};
+  const dialog = document.getElementById("qr");
+  const canvas = document.getElementById("qr-code");
+  const tooLong = document.getElementById("qr-too-long");
+  const draw = () => {
+    let modules;
+    try {
+      modules = qrCode(location.href);
+    } catch {
+      modules = undefined;
+    }
+    canvas.hidden = !modules;
+    tooLong.hidden = !!modules;
+    if (!modules) return;
+    const quiet = 4;
+    const n = modules.length + 2 * quiet;
+    // A whole number of screen pixels per module, so that every module has the same size and sharp edges.
+    const room = canvas.parentElement.clientWidth - 48;
+    const cssModule = Math.max(1, Math.floor(room / n));
+    canvas.style.width = canvas.style.height = n * cssModule + "px";
+    const scale = Math.max(1, Math.round(cssModule * (devicePixelRatio || 1)));
+    canvas.width = canvas.height = n * scale;
+    const g = canvas.getContext("2d");
+    g.fillStyle = "#FFFFFF";
+    g.fillRect(0, 0, n * scale, n * scale);
+    g.fillStyle = "#000000";
+    modules.forEach((row, y) => row.forEach((dark, x) => dark && g.fillRect((x + quiet) * scale, (y + quiet) * scale, scale, scale)));
+  };
+  let opener;
+  for (const button of document.querySelectorAll("[data-show-qr]")) {
+    button.hidden = false;
+    button.addEventListener("click", () => {
+      opener = button;
+      dialog.showModal();
+      draw();
+    });
+  }
+  document.getElementById("qr-close").addEventListener("click", () => dialog.close());
+  // A click on the backdrop lands on the dialog itself; the box inside covers all of the dialog.
+  dialog.addEventListener("click", (event) => event.target === dialog && dialog.close());
+  dialog.addEventListener("close", () => opener && opener.isConnected && opener.focus());
+  addEventListener("hashchange", () => dialog.open && draw());
 })();
 `;

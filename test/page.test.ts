@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // The page over HTTP, run against a relay on this machine (test/relay.ts): what the server answers for each path.
 import assert from "node:assert/strict";
+import { connect } from "node:net";
 import { after, before, beforeEach, describe, it } from "node:test";
 import { encodeNprofile } from "../src/nostr.ts";
 import { EMIL, NOBODY, npubOf, startWorld } from "./fixtures.ts";
@@ -106,6 +107,39 @@ describe("the profile page against a local relay", () => {
     const script = await get(world, "/page.js");
     assert.equal(script.res.headers.get("content-type"), "text/javascript; charset=utf-8");
     assert.match(script.body, /location\.hash/);
+  });
+
+  it("offers Show QR code on both faces, and leaves the code to the page's script", async () => {
+    const { body } = await get(world, `/${npub}`);
+    const buttons = [...body.matchAll(/<button type="button" class="button quiet([^"]*)" data-show-qr [^>]*hidden data-testid="([^"]+)">.*?<span>([^<]+)<\/span><\/button>/g)];
+    assert.deepEqual(buttons.map((m) => [m[1], m[2], m[3]]), [["", "invite-show-qr", "Show QR code"], [" not-invite", "show-qr", "Show QR code"]]);
+    assert.match(body, /<dialog id="qr" class="qr" aria-labelledby="qr-line" data-testid="qr-dialog">/);
+    assert.match(body, /<canvas id="qr-code" role="img" aria-label="QR code with the address of this page" data-testid="qr-code"><\/canvas>/);
+    assert.match(body, /id="qr-line" data-testid="qr-line">Scan with your phone&#39;s camera to open this page there<\/p>/);
+    assert.match(body, /data-testid="qr-close">Close<\/button>/);
+    // The encoder is in the page's script, served the same to everyone.
+    assert.match((await get(world, "/page.js")).body, /function qrCode\(/);
+  });
+
+  it("never puts a token in what it sends, even when a client sends what follows #", async () => {
+    const token = "secret-invite-token-439";
+    // A browser drops the # part before asking; fetch does too.
+    const fetched = await get(world, `/${npub}#${token}`);
+    assert.equal(fetched.res.status, 200);
+    assert.ok(!fetched.body.includes(token));
+    // A client that sends it anyway, raw: no page for that path, and no echo of it.
+    for (const target of [`/${npub}#${token}`, `/${npub}%23${token}`, `/page.js#${token}`]) {
+      const raw = await new Promise<string>((resolve, reject) => {
+        const { port } = new URL(world.page);
+        const socket = connect(Number(port), "127.0.0.1", () => socket.end(`GET ${target} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n`));
+        let answer = "";
+        socket.on("data", (chunk) => (answer += chunk.toString()));
+        socket.on("end", () => resolve(answer));
+        socket.on("error", reject);
+      });
+      assert.ok(!raw.includes(token), `${target}: ${raw.slice(0, 200)}`);
+    }
+    for (const asset of ["/page.js", "/page.css"]) assert.ok(!(await get(world, asset)).body.includes(token));
   });
 });
 
