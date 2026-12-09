@@ -18,7 +18,7 @@ is the `profile-page/` folder of the app's repository, and nothing in it depends
 | Both faces | "Privacy and terms", a small link at the foot of the page, to `/privacy`. |
 | `/privacy` | The privacy and terms note: what the page shows, what it fetches (naming the relays in `RELAYS`), what the server sees (and that neither the page nor its host keeps access logs), no tracking, who runs it (the Alexandra Institute; ping@peoples.chat; the source, AGPL-3.0) and a link to the terms on the website, `https://peoples.chat/terms`. Plain HTML, no script, `noindex`. Its words are in `src/strings.ts` (`en.privacy`); Brian reviews them before they go live, and its "Last changed" line changes with them. |
 | `/npub1…/photo` | The profile's photo, fetched by the page, so that the visitor never contacts the photo's host. |
-| `/.well-known/assetlinks.json` | Android App Links, once `ANDROID_CERT_SHA256` is set; 404 until then. |
+| `/.well-known/assetlinks.json` | Android App Links for each key in `ANDROID_CERT_SHA256` (Play's app signing key and the upload key), once it is set; 404 until then. |
 | `/.well-known/apple-app-site-association` | iOS universal links, once `APPLE_TEAM_ID` is set; 404 until then. |
 | `/page.<version>.css`, `/page.<version>.js`, `/favicon.<version>.svg` | The page's style, script and icon, under the names the page links: `<version>` is the first 10 hex digits of the file's SHA-256, worked out once when the page starts. The current version is cached for a year (`public, max-age=31536000, immutable`); an old or unknown version gets the current file, cached for an hour, so that a page cached before a deploy keeps working. Nothing is loaded from another host. |
 | `/page.css`, `/page.js`, `/favicon.svg` | The same files without a version, cached for an hour. The page no longer links them. |
@@ -85,7 +85,7 @@ All are environment variables; on Bunny they are the script's variables and secr
 | `ROOT_REDIRECT` | `https://peoples.chat/` | Where `/` and `/index.html` lead. Only an `https://` address counts |
 | `GET_APP` | `https://peoples.chat/` | Where "Get the app" and "Get peoples.chat" lead when no platform's variable is set, and without script |
 | `GET_APP_IOS`, `GET_APP_ANDROID`, `GET_APP_MACOS`, `GET_APP_WINDOWS`, `GET_APP_LINUX` | unset | Where they lead on each platform, chosen by the page's script from the browser. Brian decides these |
-| `ANDROID_CERT_SHA256` | unset | The SHA-256 of the Android signing certificate (`AA:BB:…`, 32 bytes) |
+| `ANDROID_CERT_SHA256` | unset | The SHA-256 of each Android signing certificate (`AA:BB:…`, 32 bytes), comma-separated. List both: the **app signing key**, which Google Play signs the app with when it installs it from Play, and the **upload key**, which signs the APKs we build and install ourselves. Both are in the Play Console under Test and release > App integrity (App signing tab: "App signing key certificate" and "Upload key certificate", SHA-256). `assetlinks.json` lists them in this order, upper case, without duplicates. One entry that is not 32 bytes makes the whole setting invalid (404, as unset), so that a typo never publishes half a list |
 | `APPLE_TEAM_ID` | unset | The Apple developer team ID (10 characters) |
 | `APP_ID` | `dk.alexandra.peoples.chat` | The app's id on Android and iOS |
 | `RELAY_TIMEOUT_MS` | `2500` | The longest a page waits for relays (at most 10 000) |

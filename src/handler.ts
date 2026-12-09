@@ -196,13 +196,13 @@ function schemeOf(req: Request, url: URL): "http" | "https" | undefined {
 const redirect = (location: string, headers: Record<string, string> = {}) =>
   new Response(null, { status: 301, headers: { Location: location, "Cache-Control": "public, max-age=300", ...headers } });
 
-/** Android App Links:the app's id and its signing certificate's SHA-256. */
+/** Android App Links: the app's id and the SHA-256 of each certificate it is signed with (Play's and the upload key). */
 export function assetLinks(config: Config): unknown {
-  if (!config.androidCertSha256) return undefined;
+  if (!config.androidCertSha256.length) return undefined;
   return [
     {
       relation: ["delegate_permission/common.handle_all_urls"],
-      target: { namespace: "android_app", package_name: config.appId, sha256_cert_fingerprints: [config.androidCertSha256] },
+      target: { namespace: "android_app", package_name: config.appId, sha256_cert_fingerprints: config.androidCertSha256 },
     },
   ];
 }

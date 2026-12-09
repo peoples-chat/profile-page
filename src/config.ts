@@ -29,8 +29,11 @@ export type Config = {
   /** Where `/` and `/index.html` lead: the page has no home of its own (`ROOT_REDIRECT`). */
   rootRedirect: string;
   appId: string;
-  /** For `/.well-known/assetlinks.json`: the SHA-256 of the Android signing certificate. */
-  androidCertSha256?: string;
+  /**
+   * For `/.well-known/assetlinks.json`: the SHA-256 of each Android signing certificate (Google Play's app signing key
+   * and the upload key), upper case, in the order given, without duplicates. Empty when unset or invalid.
+   */
+  androidCertSha256: string[];
   /** For `/.well-known/apple-app-site-association`. */
   appleTeamId?: string;
   /** Photos only from https, except in tests and local runs that serve them from this machine. */
@@ -48,6 +51,20 @@ const httpsUrl = (value: string | undefined) => {
     return undefined;
   }
 };
+
+const FINGERPRINT = /^([0-9A-F]{2}:){31}[0-9A-F]{2}$/;
+
+/**
+ * `ANDROID_CERT_SHA256`: one or more SHA-256 fingerprints, separated by commas, spaces around them allowed. One entry
+ * that is not 32 colon-separated hex bytes (an empty one included) makes the whole setting invalid, so that a typo
+ * never publishes half a list.
+ */
+export function certFingerprints(value: string | undefined): string[] {
+  if (!value?.trim()) return [];
+  const fingerprints = value.split(",").map((entry) => entry.trim().toUpperCase());
+  if (!fingerprints.every((fingerprint) => FINGERPRINT.test(fingerprint))) return [];
+  return [...new Set(fingerprints)];
+}
 
 export function configFromEnv(env: Env): Config {
   const relays = (env.RELAYS ?? "")
@@ -67,7 +84,7 @@ export function configFromEnv(env: Env): Config {
     getAppBy,
     rootRedirect: httpsUrl(env.ROOT_REDIRECT) ?? "https://peoples.chat/",
     appId: env.APP_ID || DEFAULT_APP_ID,
-    androidCertSha256: /^([0-9A-F]{2}:){31}[0-9A-F]{2}$/i.test(env.ANDROID_CERT_SHA256 ?? "") ? env.ANDROID_CERT_SHA256!.toUpperCase() : undefined,
+    androidCertSha256: certFingerprints(env.ANDROID_CERT_SHA256),
     appleTeamId: /^[A-Z0-9]{10}$/.test(env.APPLE_TEAM_ID ?? "") ? env.APPLE_TEAM_ID : undefined,
     allowHttpPhotos: env.ALLOW_HTTP_PHOTOS === "1",
     timeoutMs: Number.isFinite(timeout) && timeout > 0 ? Math.min(timeout, 10_000) : 2500,
