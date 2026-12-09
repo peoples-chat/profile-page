@@ -141,4 +141,26 @@ describe("the page in a browser", () => {
     }
     assert.deepEqual(errors, []);
   });
+
+  it("loads its style, script and icon by their versioned names, cached for a year", async () => {
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    const loaded: { path: string; status: number; cache: string | undefined }[] = [];
+    page.on("response", (res) => {
+      const { pathname } = new URL(res.url());
+      if (/^\/(page|favicon)\./.test(pathname)) loaded.push({ path: pathname, status: res.status(), cache: res.headers()["cache-control"] });
+    });
+    await page.goto(`${world.page}/${npub}`);
+    await page.waitForFunction(() => !document.getElementById("copy")?.hidden);
+    // The style applies: the page's background is the design's, not the browser's white.
+    assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), "rgb(253, 253, 251)");
+    const files = loaded.filter((file) => /\.(css|js)$/.test(file.path)).sort((a, b) => a.path.localeCompare(b.path));
+    assert.equal(files.length, 2, JSON.stringify(loaded));
+    for (const file of files) {
+      assert.match(file.path, /^\/page\.[0-9a-f]{10}\.(css|js)$/);
+      assert.equal(file.status, 200);
+      assert.equal(file.cache, "public, max-age=31536000, immutable");
+    }
+    await context.close();
+  });
 });

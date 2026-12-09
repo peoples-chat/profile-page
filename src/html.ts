@@ -17,7 +17,11 @@ export function esc(value: string): string {
 /** `npub1abcd…wxyz`, the name of someone without a profile. */
 export const shortKey = (npub: string) => `${npub.slice(0, 10)}…${npub.slice(-6)}`;
 
-export function renderPage(npub: string, profile: Profile, config: Config, t = en): string {
+/**
+ * The page. `href` gives the address of each of the page's files (`/page.css`, `/page.js`, `/favicon.svg`): the handler
+ * passes their versioned names, so that a cache never pairs this HTML with an older script or style.
+ */
+export function renderPage(npub: string, profile: Profile, config: Config, href: (path: string) => string = (path) => path, t = en): string {
   const name = profile.name ?? shortKey(npub);
   const title = t.title(name);
   const description = profile.about ?? t.description;
@@ -49,9 +53,9 @@ export function renderPage(npub: string, profile: Profile, config: Config, t = e
 <meta property="og:url" content="${esc(`${config.origin}/${npub}`)}">
 ${photo ? `<meta property="og:image" content="${esc(config.origin + photo)}">\n` : ""}<meta name="twitter:card" content="summary">
 <link rel="canonical" href="${esc(`${config.origin}/${npub}`)}">
-<link rel="icon" href="/favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/page.css">
-<script src="/page.js" defer></script>
+<link rel="icon" href="${esc(href("/favicon.svg"))}" type="image/svg+xml">
+<link rel="stylesheet" href="${esc(href("/page.css"))}">
+<script src="${esc(href("/page.js"))}" defer></script>
 </head>
 <body data-npub="${npub}" data-testid="page"${getAppData}>
 <div class="page">

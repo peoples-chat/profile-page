@@ -18,7 +18,8 @@ is the `profile-page/` folder of the app's repository, and nothing in it depends
 | `/npub1…/photo` | The profile's photo, fetched by the page, so that the visitor never contacts the photo's host. |
 | `/.well-known/assetlinks.json` | Android App Links, once `ANDROID_CERT_SHA256` is set; 404 until then. |
 | `/.well-known/apple-app-site-association` | iOS universal links, once `APPLE_TEAM_ID` is set; 404 until then. |
-| `/page.css`, `/page.js`, `/favicon.svg` | The page's style, script and icon. Nothing is loaded from another host. |
+| `/page.<version>.css`, `/page.<version>.js`, `/favicon.<version>.svg` | The page's style, script and icon, under the names the page links: `<version>` is the first 10 hex digits of the file's SHA-256, worked out once when the page starts. The current version is cached for a year (`public, max-age=31536000, immutable`); an old or unknown version gets the current file, cached for an hour, so that a page cached before a deploy keeps working. Nothing is loaded from another host. |
+| `/page.css`, `/page.js`, `/favicon.svg` | The same files without a version, cached for an hour. The page no longer links them. |
 | `/`, `/index.html` | `301` to `https://peoples.chat/` (`ROOT_REDIRECT`). The page has no home of its own. |
 | Anything over plain `http://` | `301` to the same address on `https://`, once `PUBLIC_ORIGIN` is `https://`. See [Redirects](#redirects). |
 
@@ -104,6 +105,10 @@ Deploying is its own card (#369 and #370 in the app's repository); this is what 
   http too, with `X-Forwarded-Proto` set: Caddy sets it by itself; nginx needs
   `proxy_set_header X-Forwarded-Proto $scheme;`, or every https request would be redirected to itself.
 - **DNS.** A `CNAME` from `on.peoples.chat` to the pull zone, or an `A` record to the server.
+- **After a deploy, no cache purge is needed.** The page links its style, script and icon by names that change with
+  their content (`/page.<version>.js`), so new HTML always asks for the new files, and a cache in front can keep each
+  name for a year. Pages are cached for 5 minutes, so a deploy is everywhere within 5 minutes. The version is in the
+  path, not in a query string, so this holds even where a cache ignores query strings.
 
 ## What the host sees
 

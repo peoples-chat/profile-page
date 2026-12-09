@@ -104,7 +104,7 @@ describe("the profile page against a local relay", () => {
     assert.match(body, /data-testid="invite-get-app">Get the app<\/a>/);
     assert.match(body, /id="open-invite" href="peopleschat:\/\/npub1[^"]+" data-testid="invite-open">I already have it<\/a>/);
     assert.match(body, /data-testid="invite-note">Install the app, then open this link again<\/p>/);
-    assert.match(body, /<script src="\/page\.js" defer><\/script>/);
+    assert.match(body, /<script src="\/page\.[0-9a-f]{10}\.js" defer><\/script>/);
     const script = await get(world, "/page.js");
     assert.equal(script.res.headers.get("content-type"), "text/javascript; charset=utf-8");
     assert.match(script.body, /location\.hash/);

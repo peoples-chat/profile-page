@@ -2,6 +2,7 @@
 // No White Noise source. The page's style, its few lines of script and the logo, served from the page's own host so
 // that the Content-Security-Policy can allow nothing else. Colours are the design's Moss palette (light and dark, as
 // `m-invited-start.dc.html` and `m-invited-start-dark.dc.html`); the logo is the design's in-app logo (`Main.dc.html`).
+import { sha256, toHex } from "./nostr.ts";
 import { qrCode } from "./qr.ts";
 
 const GREEN = "#3A6647";
@@ -189,3 +190,28 @@ export const script = `(() => {
   addEventListener("hashchange", () => dialog.open && draw());
 })();
 `;
+
+/**
+ * The page's files. Each is served at its plain path (`/page.js`) and at a name that changes with its content
+ * (`/page.<version>.js`), which is the one the page links: a deploy changes the name, so a cache in front never hands out
+ * an old script or style with new HTML, and needs no purge.
+ */
+export type PageFile = { path: string; body: string; type: string };
+
+export const pageFiles: readonly PageFile[] = [
+  { path: "/page.css", body: css, type: "text/css; charset=utf-8" },
+  { path: "/page.js", body: script, type: "text/javascript; charset=utf-8" },
+  { path: "/favicon.svg", body: favicon, type: "image/svg+xml" },
+];
+
+/** A file's version: the first 10 hex digits of the SHA-256 of its content. */
+export const versionOf = async (body: string) => toHex(await sha256(new TextEncoder().encode(body))).slice(0, 10);
+
+/** `/page.js` with `version` in its name: `/page.<version>.js`. */
+export const versionedPath = (path: string, version: string) => path.replace(/(\.[a-z]+)$/, `.${version}$1`);
+
+/** `/page.<10 hex digits>.js`, any version, split into the plain path and the version. */
+export function splitVersion(path: string): { path: string; version: string } | undefined {
+  const match = /^(\/[a-z]+)\.([0-9a-f]{10})(\.[a-z]+)$/.exec(path);
+  return match ? { path: match[1]! + match[3]!, version: match[2]! } : undefined;
+}

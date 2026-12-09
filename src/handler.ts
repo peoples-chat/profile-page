@@ -4,13 +4,15 @@
 // GET /npub1…, /nprofile1…   the profile page: asks relays for the kind-0 profile, answers HTML with Open Graph tags
 // GET /npub1…/photo          the profile photo, fetched by the page so that visitors never contact the photo's host
 // GET /.well-known/…         the files that let the apps claim on.peoples.chat links, once their variables are set
-// GET /page.css, /page.js, /favicon.svg
+// GET /page.<version>.css, /page.<version>.js, /favicon.<version>.svg   the page's files under names that change with
+//                            their content, cached for a year; /page.css, /page.js, /favicon.svg and an old version
+//                            are the current file, cached for an hour
 // GET /, /index.html         301 to peoples.chat (ROOT_REDIRECT)
 // anything over plain http   301 to the same address on https, once PUBLIC_ORIGIN is https
 //
 // It stores nothing. Profiles are kept in memory for a few minutes, for as long as the process lives; a cache in front
 // (Cache-Control below) does the real caching. Only web-standard APIs (fetch, WebSocket, Request, Response).
-import { css, favicon, script } from "./assets.ts";
+import { type PageFile, pageFiles, splitVersion, versionedPath, versionOf } from "./assets.ts";
 import { type Config, configFromEnv } from "./config.ts";
 import { renderPage } from "./html.ts";
 import { decodeKey, encodeNpub } from "./nostr.ts";
@@ -31,7 +33,9 @@ const KEY_PATH = /^\/((?:npub1|nprofile1)[02-9ac-hj-np-z]+)(\/photo)?$/;
 
 const PAGE_CSP = "default-src 'none'; img-src 'self'; style-src 'self'; script-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
-export function createHandler(config: Config): Handler {
+export function createHandler(config: Config, files: readonly PageFile[] = pageFiles): Handler {
+  // Each file's version, from its content, once, when the page starts (crypto.subtle is asynchronous).
+  const versioned = Promise.all(files.map(async (file) => ({ ...file, version: await versionOf(file.body) })));
   const cache = new Map<string, { at: number; lookup: Lookup }>();
   const pending = new Map<string, Promise<Lookup>>();
 
@@ -74,13 +78,15 @@ export function createHandler(config: Config): Handler {
         return wellKnown(assetLinks(config));
       case "/.well-known/apple-app-site-association":
         return wellKnown(appleAssociation(config));
-      case "/page.css":
-        return asset(css, "text/css; charset=utf-8");
-      case "/page.js":
-        return asset(script, "text/javascript; charset=utf-8");
-      case "/favicon.svg":
-        return asset(favicon, "image/svg+xml");
     }
+    const assets = await versioned;
+    const plain = assets.find((file) => file.path === url.pathname);
+    if (plain) return asset(plain.body, plain.type, ASSET_CACHE);
+    const named = splitVersion(url.pathname);
+    const file = named && assets.find((file) => file.path === named.path);
+    // Only the current version is the same forever. An old or made-up one gets the current file, briefly: a page
+    // cached before a deploy keeps working, and its own version comes back once the cache has let go of it.
+    if (file) return asset(file.body, file.type, named.version === file.version ? VERSIONED_CACHE : ASSET_CACHE);
     const match = KEY_PATH.exec(url.pathname);
     if (!match) return text(404, en.notFound);
     const decoded = decodeKey(match[1]!);
@@ -88,7 +94,11 @@ export function createHandler(config: Config): Handler {
     const lookup = await profileOf(decoded.pubkey);
     const profile = parseProfile(lookup.event, { allowHttp: config.allowHttpPhotos });
     if (match[2]) return photo(profile.picture, config.allowHttpPhotos);
-    const html = renderPage(encodeNpub(decoded.pubkey), profile, config);
+    const href = (path: string) => {
+      const file = assets.find((file) => file.path === path);
+      return file ? versionedPath(path, file.version) : path;
+    };
+    const html = renderPage(encodeNpub(decoded.pubkey), profile, config, href);
     return new Response(html, {
       headers: {
         "Content-Type": "text/html; charset=utf-8",
@@ -194,8 +204,13 @@ function wellKnown(body: unknown): Response {
   return new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json", "Cache-Control": "public, max-age=3600" } });
 }
 
-const asset = (body: string, type: string) =>
-  new Response(body, { headers: { "Content-Type": type, "Cache-Control": "public, max-age=3600", "X-Content-Type-Options": "nosniff" } });
+/** A file under its current version's name never changes. */
+const VERSIONED_CACHE = "public, max-age=31536000, immutable";
+/** A file under its plain name, or an old version's, changes with the next deploy. */
+const ASSET_CACHE = "public, max-age=3600";
+
+const asset = (body: string, type: string, cacheControl: string) =>
+  new Response(body, { headers: { "Content-Type": type, "Cache-Control": cacheControl, "X-Content-Type-Options": "nosniff" } });
 
 function text(status: number, message: string, headers: Record<string, string> = {}): Response {
   return new Response(message, { status, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=60", ...headers } });
