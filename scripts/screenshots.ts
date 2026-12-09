@@ -1,0 +1,38 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// `npm run screenshots -- <folder>`: both faces of the page, at phone (390 px) and computer (1280 px) width, light and
+// dark, against the local relay with the sample person. Into `screenshots/` unless a folder is given.
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { launch } from "../test/browser.ts";
+import { EMIL, npubOf, startWorld } from "../test/fixtures.ts";
+
+const folder = process.argv[2] ?? "screenshots";
+mkdirSync(folder, { recursive: true });
+const world = await startWorld();
+const browser = await launch();
+try {
+  const npub = npubOf(EMIL);
+  for (const [face, path] of [
+    ["profile", `/${npub}`],
+    ["invite", `/${npub}#sample-invite-token`],
+  ] as const) {
+    for (const [size, viewport] of [
+      ["phone", { width: 390, height: 844 }],
+      ["desktop", { width: 1280, height: 800 }],
+    ] as const) {
+      for (const colorScheme of ["light", "dark"] as const) {
+        const page = await browser.newPage({ viewport, colorScheme });
+        await page.goto(world.page + path);
+        await page.waitForFunction(() => !document.getElementById("copy")?.hidden);
+        await page.getByTestId("photo").evaluate((img: HTMLImageElement) => img.decode());
+        const file = join(folder, `${face}-${size}-${colorScheme}.png`);
+        await page.screenshot({ path: file, fullPage: true });
+        console.log(file);
+        await page.close();
+      }
+    }
+  }
+} finally {
+  await browser.close();
+  await world.stop();
+}

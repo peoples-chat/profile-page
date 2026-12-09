@@ -1,0 +1,112 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// The page's script in a real browser, against the local relay: the invite face appears only with a token after #,
+// "I already have it" carries that token to the app, Copy copies the key, and "Get the app" follows the platform.
+import assert from "node:assert/strict";
+import { after, before, describe, it } from "node:test";
+import type { Browser, Page } from "playwright";
+import { launch } from "./browser.ts";
+import { EMIL, npubOf, startWorld } from "./fixtures.ts";
+
+type World = Awaited<ReturnType<typeof startWorld>>;
+
+describe("the page in a browser", () => {
+  let world: World;
+  let browser: Browser;
+  const npub = npubOf(EMIL);
+  const errors: string[] = [];
+
+  before(async () => {
+    world = await startWorld({
+      env: { GET_APP_IOS: "https://apps.example/ios", GET_APP_ANDROID: "https://apps.example/android", GET_APP_MACOS: "https://apps.example/macos" },
+    });
+    browser = await launch();
+  });
+  after(async () => {
+    await browser?.close();
+    await world?.stop();
+  });
+
+  async function open(path: string, options: { width?: number; userAgent?: string } = {}): Promise<Page> {
+    const context = await browser.newContext({ viewport: { width: options.width ?? 390, height: 844 }, userAgent: options.userAgent });
+    await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: world.page });
+    const page = await context.newPage();
+    page.on("console", (message) => message.type() === "error" && errors.push(message.text()));
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto(world.page + path);
+    await page.waitForFunction(() => !document.getElementById("copy")?.hidden);
+    return page;
+  }
+
+  const visible = (page: Page, testid: string) => page.getByTestId(testid).isVisible();
+
+  it("shows the profile face without a token: no invite, all four buttons", async () => {
+    const page = await open(`/${npub}`);
+    assert.equal(await visible(page, "invite"), false);
+    for (const testid of ["name", "photo", "about", "key", "copy", "open-app", "get-app", "open-white-noise", "open-nostr"]) {
+      assert.equal(await visible(page, testid), true, testid);
+    }
+    assert.equal(await page.getByTestId("photo").evaluate((img: HTMLImageElement) => img.naturalWidth), 192);
+    await page.context().close();
+  });
+
+  it("shows the invite face with a token, and opens the app with it", async () => {
+    const page = await open(`/${npub}#tok_EN-1.2~3`);
+    assert.equal(await visible(page, "invite"), true);
+    assert.equal(await page.getByTestId("invite-title").textContent(), "Emil Dahl invited you to chat");
+    assert.deepEqual(await page.getByTestId("invite-steps").locator("li").allInnerTexts(), ["1\nGet the app", "2\nAdd your name", "3\nYou land in your chat with Emil"]);
+    assert.equal(await page.getByTestId("invite-open").getAttribute("href"), `peopleschat://${npub}#tok_EN-1.2~3`);
+    assert.equal(await page.getByTestId("invite-open").textContent(), "I already have it");
+    assert.equal(await page.getByTestId("invite-get-app").textContent(), "Get the app");
+    assert.equal(await page.getByTestId("invite-note").textContent(), "Install the app, then open this link again");
+    // The other buttons stay below; the name and the app's own two are in the invite.
+    for (const testid of ["key", "copy", "open-white-noise", "open-nostr", "about"]) assert.equal(await visible(page, testid), true, testid);
+    for (const testid of ["name", "open-app", "get-app"]) assert.equal(await visible(page, testid), false, testid);
+    await page.context().close();
+  });
+
+  it("follows the token when it changes, and ignores one that is not a token", async () => {
+    const page = await open(`/${npub}#${encodeURIComponent("<b>x</b>")}`);
+    assert.equal(await visible(page, "invite"), false);
+    await page.evaluate(() => (location.hash = "#abc"));
+    await page.getByTestId("invite").waitFor();
+    assert.equal(await page.getByTestId("invite-open").getAttribute("href"), `peopleschat://${npub}#abc`);
+    await page.evaluate(() => (location.hash = ""));
+    await page.getByTestId("invite").waitFor({ state: "hidden" });
+    assert.equal(await page.getByTestId("invite-open").getAttribute("href"), `peopleschat://${npub}`);
+    await page.context().close();
+  });
+
+  it("copies the key", async () => {
+    const page = await open(`/${npub}`);
+    await page.getByTestId("copy").click();
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), npub);
+    assert.equal(await page.getByTestId("copy").textContent(), "Copied");
+    await page.context().close();
+  });
+
+  it("sends Get the app to the visitor's platform, and to peoples.chat where none is set", async () => {
+    const agents = {
+      "https://apps.example/ios": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148",
+      "https://apps.example/android": "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36",
+      "https://apps.example/macos": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/131.0 Safari/537.36",
+      "https://peoples.chat/": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36",
+    };
+    for (const [expected, userAgent] of Object.entries(agents)) {
+      const page = await open(`/${npub}#t`, { userAgent });
+      assert.equal(await page.getByTestId("invite-get-app").getAttribute("href"), expected, userAgent);
+      assert.equal(await page.getByTestId("get-app").getAttribute("href"), expected, userAgent);
+      await page.context().close();
+    }
+  });
+
+  it("fits a phone and a computer without scrolling sideways, and breaks no rule of its Content-Security-Policy", async () => {
+    for (const width of [390, 1280]) {
+      for (const path of [`/${npub}`, `/${npub}#t`]) {
+        const page = await open(path, { width });
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `${width} ${path}`);
+        await page.context().close();
+      }
+    }
+    assert.deepEqual(errors, []);
+  });
+});

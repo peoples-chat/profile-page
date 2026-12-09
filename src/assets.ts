@@ -24,7 +24,7 @@ export const css = `
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #121A15; --text: #EAEFE8; --muted: #9DAAA0; --border: #28342C; --surface: #18221C; --card: #18221C;
+    --bg: #121A15; --text: #EAEFE8; --muted: #9DAAA0; --border: #28342C; --surface: #18221C; --card: #121A15;
     --primary: #3B7550; --on-primary: #FFFFFF; --link: #9AD2AB; --tint: #213327; --on-tint: #A9D4B5;
   }
 }
@@ -47,6 +47,8 @@ main { display: flex; flex-direction: column; align-items: stretch; gap: 18px; }
 }
 h1 { margin: 4px 0 0; font-size: 26px; font-weight: 700; text-align: center; overflow-wrap: anywhere; }
 .about { margin: 0; font-size: 15.5px; color: var(--muted); text-align: center; white-space: pre-line; overflow-wrap: anywhere; }
+#invite { display: flex; flex-direction: column; gap: 18px; }
+#invite h1 { margin: 0; }
 .steps { list-style: none; margin: 0; padding: 14px 16px; border-radius: 16px; background: var(--surface); display: flex; flex-direction: column; gap: 12px; }
 .steps li { display: flex; align-items: center; gap: 12px; font-size: 15.5px; }
 .steps .n {
