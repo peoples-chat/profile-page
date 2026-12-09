@@ -15,6 +15,8 @@ is the `profile-page/` folder of the app's repository, and nothing in it depends
 | `/npub1…`, `/nprofile1…` | The profile face: photo, name, about text, the key with Copy, "Open in peoples.chat" (`peopleschat://<npub>`), "Get peoples.chat", "Open in White Noise" (`marmot://profile/<npub>`) and "Open in Nostr" (`nostr:<npub>`). Open Graph tags, `noindex`. |
 | `/npub1…#<token>` | The invite face, on top of the same page: "Emil Dahl invited you to chat", the three steps, "Get the app", "I already have it" (`peopleschat://<npub>#<token>`) and "Install the app, then open this link again". The key, White Noise and Nostr stay below. The server never sees the part after `#`: a few lines of script on the page read it. |
 | Both faces | "Show QR code", a quiet button under "Get peoples.chat" (profile face) and under "I already have it" (invite face). It opens an overlay with a QR code of exactly the address in the address bar, `#<token>` included, the line "Scan with your phone's camera to open this page there" and Close (Esc and a click outside close it too), so that someone who opened a link on a computer can carry the page to their phone, where the app is. The page's script draws the code in the browser with the page's own encoder (`src/qr.ts`: byte mode, error correction M, a quiet zone of four modules, black on white in both themes). Neither the server nor any other site is asked for it. |
+| Both faces | "Privacy and terms", a small link at the foot of the page, to `/privacy`. |
+| `/privacy` | The privacy and terms note: what the page shows, what it fetches (naming the relays in `RELAYS`), what the server sees (and that neither the page nor its host keeps access logs), no tracking, who runs it (the Alexandra Institute; ping@peoples.chat; the source, AGPL-3.0) and a link to the terms on the website, `https://peoples.chat/terms`. Plain HTML, no script, `noindex`. Its words are in `src/strings.ts` (`en.privacy`); Brian reviews them before they go live, and its "Last changed" line changes with them. |
 | `/npub1…/photo` | The profile's photo, fetched by the page, so that the visitor never contacts the photo's host. |
 | `/.well-known/assetlinks.json` | Android App Links, once `ANDROID_CERT_SHA256` is set; 404 until then. |
 | `/.well-known/apple-app-site-association` | iOS universal links, once `APPLE_TEAM_ID` is set; 404 until then. |
@@ -65,7 +67,7 @@ npm install                          # TypeScript and Playwright, for the checks
 npx playwright install chromium      # unless Google Chrome is installed
 npm test                             # every test, against a relay the tests start on this machine
 npm run check                        # the type check
-npm run screenshots -- screenshots   # both faces, alone and with Show QR code open, phone and computer width, light and dark
+npm run screenshots -- screenshots   # both faces, alone and with Show QR code open, and the privacy note; phone and computer width, light and dark
 ```
 
 The tests start their own relay (`test/relay.ts`, NIP-01 in memory) and their own page server, each on a free port, and
@@ -112,9 +114,12 @@ Deploying is its own card (#369 and #370 in the app's repository); this is what 
 
 ## What the host sees
 
+The page's own note at `/privacy` says this in plain words for visitors; keep the two in step.
+
 - **For each page:** the visitor's network address, the key in the address, and the browser's user agent, in passing,
   as for any web request. The page writes no log and sets no cookie. Bunny keeps access logs unless they are turned off
-  on the pull zone; turn them off.
+  on the pull zone; turn them off before the page goes live, because the note at `/privacy` promises that neither the
+  page nor its host keeps access logs.
 - **Never:** what follows `#` in the link (the invitation token). Browsers do not send it; only the page's script in the
   visitor's browser reads it, to set the "I already have it" link and to draw "Show QR code".
 - **In memory, for a few minutes:** the profiles it has fetched (public data, signed by their owners), so that a link

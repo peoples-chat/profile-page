@@ -8,7 +8,7 @@
 import { logo, qrIcon } from "./assets.ts";
 import type { Config } from "./config.ts";
 import { firstName, initials, type Profile } from "./profile.ts";
-import { en } from "./strings.ts";
+import { en, type Paragraph } from "./strings.ts";
 
 export function esc(value: string): string {
   return value.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -16,6 +16,64 @@ export function esc(value: string): string {
 
 /** `npub1abcd…wxyz`, the name of someone without a profile. */
 export const shortKey = (npub: string) => `${npub.slice(0, 10)}…${npub.slice(-6)}`;
+
+/** Where the privacy and terms note is, linked from the foot of both faces. */
+export const PRIVACY_PATH = "/privacy";
+
+/** A relay's name for people: its host, as `nos.lol`. */
+const relayName = (relay: string) => {
+  try {
+    return new URL(relay).host;
+  } catch {
+    return relay;
+  }
+};
+
+/** A paragraph of the note as HTML: its words escaped, its links as links. */
+const words = (paragraph: Paragraph) =>
+  (typeof paragraph === "string" ? [paragraph] : paragraph)
+    .map((part) => (typeof part === "string" ? esc(part) : `<a href="${esc(part.href)}">${esc(part.text)}</a>`))
+    .join("");
+
+/**
+ * The privacy and terms note (#372): what the page shows, what it fetches, what the host sees, no tracking, who runs
+ * it, and a link to the terms. Plain HTML without script; the relays it names are the ones this page asks (`RELAYS`).
+ */
+export function renderPrivacy(config: Config, href: (path: string) => string = (path) => path, t = en): string {
+  const note = t.privacy;
+  const sections = note
+    .sections(config.relays.map(relayName))
+    .map(
+      (section) =>
+        `<section>\n<h2>${esc(section.heading)}</h2>\n${section.paragraphs.map((paragraph) => `<p>${words(paragraph)}</p>`).join("\n")}\n</section>`,
+    )
+    .join("\n");
+  return `<!doctype html>
+<html lang="${t.lang}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${esc(`${note.title} · peoples.chat`)}</title>
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<link rel="canonical" href="${esc(config.origin + PRIVACY_PATH)}">
+<link rel="icon" href="${esc(href("/favicon.svg"))}" type="image/svg+xml">
+<link rel="stylesheet" href="${esc(href("/page.css"))}">
+</head>
+<body data-testid="privacy">
+<div class="page">
+<header class="top"><a class="brand" href="https://peoples.chat/">${logo(32)}<span>${esc(t.logo)}</span></a></header>
+<main class="doc">
+<h1>${esc(note.title)}</h1>
+<p class="updated" data-testid="privacy-updated">${esc(note.updated)}</p>
+<p>${esc(note.intro)}</p>
+${sections}
+</main>
+</div>
+</body>
+</html>
+`;
+}
 
 /**
  * The page. `href` gives the address of each of the page's files (`/page.css`, `/page.js`, `/favicon.svg`): the handler
@@ -92,6 +150,7 @@ ${showQr("show-qr", "not-invite")}
 <a class="button outline" href="nostr:${npub}" data-testid="open-nostr">${esc(t.openInNostr)}</a>
 </div>
 </main>
+<footer class="foot"><a href="${PRIVACY_PATH}" data-testid="privacy-link">${esc(t.privacyLink)}</a></footer>
 </div>
 <dialog id="qr" class="qr" aria-labelledby="qr-line" data-testid="qr-dialog">
 <div class="qr-box">

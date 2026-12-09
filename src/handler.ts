@@ -7,6 +7,7 @@
 // GET /page.<version>.css, /page.<version>.js, /favicon.<version>.svg   the page's files under names that change with
 //                            their content, cached for a year; /page.css, /page.js, /favicon.svg and an old version
 //                            are the current file, cached for an hour
+// GET /privacy               the privacy and terms note, linked from the foot of both faces (#372)
 // GET /, /index.html         301 to peoples.chat (ROOT_REDIRECT)
 // anything over plain http   301 to the same address on https, once PUBLIC_ORIGIN is https
 //
@@ -14,7 +15,7 @@
 // (Cache-Control below) does the real caching. Only web-standard APIs (fetch, WebSocket, Request, Response).
 import { type PageFile, pageFiles, splitVersion, versionedPath, versionOf } from "./assets.ts";
 import { type Config, configFromEnv } from "./config.ts";
-import { renderPage } from "./html.ts";
+import { PRIVACY_PATH, renderPage, renderPrivacy } from "./html.ts";
 import { decodeKey, encodeNpub } from "./nostr.ts";
 import { imageURL, parseProfile } from "./profile.ts";
 import { type Lookup, lookUp } from "./relays.ts";
@@ -32,6 +33,8 @@ const PHOTO_TYPES = /^image\/(jpeg|png|webp|gif|avif)$/;
 const KEY_PATH = /^\/((?:npub1|nprofile1)[02-9ac-hj-np-z]+)(\/photo)?$/;
 
 const PAGE_CSP = "default-src 'none'; img-src 'self'; style-src 'self'; script-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+/** The privacy note has no script. */
+const NOTE_CSP = "default-src 'none'; img-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 export function createHandler(config: Config, files: readonly PageFile[] = pageFiles): Handler {
   // Each file's version, from its content, once, when the page starts (crypto.subtle is asynchronous).
@@ -87,6 +90,22 @@ export function createHandler(config: Config, files: readonly PageFile[] = pageF
     // Only the current version is the same forever. An old or made-up one gets the current file, briefly: a page
     // cached before a deploy keeps working, and its own version comes back once the cache has let go of it.
     if (file) return asset(file.body, file.type, named.version === file.version ? VERSIONED_CACHE : ASSET_CACHE);
+    const href = (path: string) => {
+      const file = assets.find((file) => file.path === path);
+      return file ? versionedPath(path, file.version) : path;
+    };
+    if (url.pathname === PRIVACY_PATH) {
+      return new Response(renderPrivacy(config, href), {
+        headers: {
+          "Content-Type": "text/html; charset=utf-8",
+          "X-Robots-Tag": "noindex, nofollow",
+          "Content-Security-Policy": NOTE_CSP,
+          "Referrer-Policy": "no-referrer",
+          "X-Content-Type-Options": "nosniff",
+          "Cache-Control": "public, max-age=300",
+        },
+      });
+    }
     const match = KEY_PATH.exec(url.pathname);
     if (!match) return text(404, en.notFound);
     const decoded = decodeKey(match[1]!);
@@ -94,10 +113,6 @@ export function createHandler(config: Config, files: readonly PageFile[] = pageF
     const lookup = await profileOf(decoded.pubkey);
     const profile = parseProfile(lookup.event, { allowHttp: config.allowHttpPhotos });
     if (match[2]) return photo(profile.picture, config.allowHttpPhotos);
-    const href = (path: string) => {
-      const file = assets.find((file) => file.path === path);
-      return file ? versionedPath(path, file.version) : path;
-    };
     const html = renderPage(encodeNpub(decoded.pubkey), profile, config, href);
     return new Response(html, {
       headers: {

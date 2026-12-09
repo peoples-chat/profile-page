@@ -92,6 +92,15 @@ h1 { margin: 4px 0 0; font-size: 26px; font-weight: 700; text-align: center; ove
 .qr .button { align-self: stretch; }
 .divider { height: 1px; background: var(--border); margin: 4px 0; }
 .others { display: flex; flex-direction: column; gap: 10px; }
+.foot { text-align: center; font-size: 14px; }
+.foot a { color: var(--muted); }
+.foot a:hover { color: var(--text); }
+.doc { gap: 12px; }
+.doc h1 { text-align: left; margin-top: 8px; }
+.doc section { display: flex; flex-direction: column; gap: 8px; }
+.doc h2 { margin: 14px 0 0; font-size: 18px; font-weight: 700; }
+.doc p { margin: 0; font-size: 15.5px; line-height: 1.5; overflow-wrap: anywhere; }
+.doc .updated { font-size: 14px; color: var(--muted); }
 body.invite .not-invite { display: none !important; }
 body:not(.invite) .only-invite { display: none !important; }
 @media (min-width: 720px) {
