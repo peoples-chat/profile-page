@@ -1,0 +1,21 @@
+{
+  "name": "profile-page",
+  "private": true,
+  "version": "0.1.0",
+  "license": "AGPL-3.0-only",
+  "description": "The profile and invite page behind https://on.peoples.chat/<npub>",
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "start": "node src/serve.ts",
+    "dev": "node test/dev.ts",
+    "test": "node --test test/*.test.ts",
+    "check": "tsc -p .",
+    "screenshots": "node scripts/screenshots.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "playwright": "^1.65.1",
+    "typescript": "^7.0.2"
+  }
+}

@@ -1,0 +1,183 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// No White Noise source: the web page has no counterpart in the apps. After `handle` in the proof script of spike #177.
+//
+// GET /npub1…, /nprofile1…   the profile page: asks relays for the kind-0 profile, answers HTML with Open Graph tags
+// GET /npub1…/photo          the profile photo, fetched by the page so that visitors never contact the photo's host
+// GET /.well-known/…         the files that let the apps claim on.peoples.chat links, once their variables are set
+// GET /page.css, /page.js, /favicon.svg
+//
+// It stores nothing. Profiles are kept in memory for a few minutes, for as long as the process lives; a cache in front
+// (Cache-Control below) does the real caching. Only web-standard APIs (fetch, WebSocket, Request, Response).
+import { css, favicon, script } from "./assets.ts";
+import { type Config, configFromEnv } from "./config.ts";
+import { renderPage } from "./html.ts";
+import { decodeKey, encodeNpub } from "./nostr.ts";
+import { imageURL, parseProfile } from "./profile.ts";
+import { type Lookup, lookUp } from "./relays.ts";
+import { en } from "./strings.ts";
+
+export type Handler = (req: Request) => Promise<Response>;
+
+const FOUND_TTL_MS = 5 * 60_000;
+const MISSING_TTL_MS = 30_000;
+const MAX_CACHED = 1000;
+const PHOTO_MAX_BYTES = 2_000_000;
+const PHOTO_TIMEOUT_MS = 3000;
+const PHOTO_MAX_REDIRECTS = 3;
+const PHOTO_TYPES = /^image\/(jpeg|png|webp|gif|avif)$/;
+const KEY_PATH = /^\/((?:npub1|nprofile1)[02-9ac-hj-np-z]+)(\/photo)?$/;
+
+const PAGE_CSP = "default-src 'none'; img-src 'self'; style-src 'self'; script-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+
+export function createHandler(config: Config): Handler {
+  const cache = new Map<string, { at: number; lookup: Lookup }>();
+  const pending = new Map<string, Promise<Lookup>>();
+
+  /** One lookup per key at a time, and a recent answer from memory. */
+  const profileOf = async (pubkey: string): Promise<Lookup> => {
+    const hit = cache.get(pubkey);
+    if (hit && Date.now() - hit.at < (hit.lookup.event ? FOUND_TTL_MS : MISSING_TTL_MS)) return hit.lookup;
+    const running = pending.get(pubkey);
+    if (running) return running;
+    const lookup = lookUp(pubkey, config.relays, { timeoutMs: config.timeoutMs, graceMs: 300 }).finally(() => pending.delete(pubkey));
+    pending.set(pubkey, lookup);
+    const result = await lookup;
+    cache.delete(pubkey);
+    cache.set(pubkey, { at: Date.now(), lookup: result });
+    if (cache.size > MAX_CACHED) cache.delete(cache.keys().next().value!);
+    return result;
+  };
+
+  return async (req) => {
+    const response = await route(req);
+    return req.method === "HEAD" ? new Response(null, { status: response.status, headers: response.headers }) : response;
+  };
+
+  async function route(req: Request): Promise<Response> {
+    if (req.method !== "GET" && req.method !== "HEAD") return text(405, en.onlyGet, { Allow: "GET, HEAD" });
+    const url = new URL(req.url);
+    switch (url.pathname) {
+      case "/.well-known/assetlinks.json":
+        return wellKnown(assetLinks(config));
+      case "/.well-known/apple-app-site-association":
+        return wellKnown(appleAssociation(config));
+      case "/page.css":
+        return asset(css, "text/css; charset=utf-8");
+      case "/page.js":
+        return asset(script, "text/javascript; charset=utf-8");
+      case "/favicon.svg":
+        return asset(favicon, "image/svg+xml");
+    }
+    const match = KEY_PATH.exec(url.pathname);
+    if (!match) return text(404, en.notFound);
+    const decoded = decodeKey(match[1]!);
+    if (!decoded) return text(404, en.notAKey);
+    const lookup = await profileOf(decoded.pubkey);
+    const profile = parseProfile(lookup.event, { allowHttp: config.allowHttpPhotos });
+    if (match[2]) return photo(profile.picture, config.allowHttpPhotos);
+    const html = renderPage(encodeNpub(decoded.pubkey), profile, config);
+    return new Response(html, {
+      headers: {
+        "Content-Type": "text/html; charset=utf-8",
+        "X-Robots-Tag": "noindex, nofollow",
+        "Content-Security-Policy": PAGE_CSP,
+        "Referrer-Policy": "no-referrer",
+        "X-Content-Type-Options": "nosniff",
+        // A missing profile is cached briefly, so that a new account's page appears soon.
+        "Cache-Control": lookup.event ? "public, max-age=300" : "public, max-age=30",
+        "Server-Timing": `relays;dur=${lookup.ms}`,
+      },
+    });
+  }
+}
+
+/** The photo, fetched from wherever the profile points, each redirect checked as the first address is. */
+async function photo(picture: string | undefined, allowHttp: boolean): Promise<Response> {
+  let target = picture;
+  try {
+    for (let hop = 0; target && hop <= PHOTO_MAX_REDIRECTS; hop++) {
+      const got = await fetch(target, { signal: AbortSignal.timeout(PHOTO_TIMEOUT_MS), redirect: "manual", headers: { Accept: "image/*" } });
+      if (got.status >= 300 && got.status < 400) {
+        const next = got.headers.get("location");
+        target = next ? imageURL(new URL(next, target).href, { allowHttp })?.href : undefined;
+        continue;
+      }
+      const type = (got.headers.get("content-type") ?? "").split(";")[0]!.trim().toLowerCase();
+      if (!got.ok || !got.body || !PHOTO_TYPES.test(type)) return text(404, en.noPhoto);
+      const body = await readAtMost(got.body, PHOTO_MAX_BYTES);
+      if (!body) return text(404, en.noPhoto);
+      return new Response(body, {
+        headers: {
+          "Content-Type": type,
+          "Cache-Control": "public, max-age=86400",
+          "X-Content-Type-Options": "nosniff",
+          "Content-Security-Policy": "default-src 'none'; sandbox",
+        },
+      });
+    }
+  } catch {
+    // Unreachable, too slow or refused: the page shows initials instead.
+  }
+  return text(404, en.noPhoto);
+}
+
+async function readAtMost(stream: ReadableStream<Uint8Array>, max: number): Promise<Uint8Array<ArrayBuffer> | undefined> {
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let length = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    length += value.byteLength;
+    if (length > max) {
+      await reader.cancel();
+      return undefined;
+    }
+    chunks.push(value);
+  }
+  const body = new Uint8Array(length);
+  let at = 0;
+  for (const chunk of chunks) {
+    body.set(chunk, at);
+    at += chunk.byteLength;
+  }
+  return body;
+}
+
+/** Android App Links: the app's id and its signing certificate's SHA-256. */
+export function assetLinks(config: Config): unknown {
+  if (!config.androidCertSha256) return undefined;
+  return [
+    {
+      relation: ["delegate_permission/common.handle_all_urls"],
+      target: { namespace: "android_app", package_name: config.appId, sha256_cert_fingerprints: [config.androidCertSha256] },
+    },
+  ];
+}
+
+/** iOS universal links for the paths the app reads, `/npub1…` and `/nprofile1…`. */
+export function appleAssociation(config: Config): unknown {
+  if (!config.appleTeamId) return undefined;
+  return { applinks: { details: [{ appIDs: [`${config.appleTeamId}.${config.appId}`], components: [{ "/": "/npub1*" }, { "/": "/nprofile1*" }] }] } };
+}
+
+function wellKnown(body: unknown): Response {
+  if (body === undefined) return text(404, en.notSetUp);
+  // Both are served as JSON, without a redirect.
+  return new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json", "Cache-Control": "public, max-age=3600" } });
+}
+
+const asset = (body: string, type: string) =>
+  new Response(body, { headers: { "Content-Type": type, "Cache-Control": "public, max-age=3600", "X-Content-Type-Options": "nosniff" } });
+
+function text(status: number, message: string, headers: Record<string, string> = {}): Response {
+  return new Response(message, { status, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=60", ...headers } });
+}
+
+/** The page with its settings from the environment: what Bunny and the local server run. */
+let fromEnv: Handler | undefined;
+export function handle(req: Request): Promise<Response> {
+  const env = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
+  fromEnv ??= createHandler(configFromEnv(env));
+  return fromEnv(req);
+}
