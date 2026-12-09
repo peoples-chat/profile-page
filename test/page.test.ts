@@ -9,8 +9,9 @@ import { profileEvent, publicKey } from "./sign.ts";
 
 type World = Awaited<ReturnType<typeof startWorld>>;
 
+// Over https, as the TLS proxy or CDN in front of the page says it was (redirect.test.ts tests plain http).
 const get = async (world: World, path: string, init?: RequestInit) => {
-  const res = await fetch(world.page + path, init);
+  const res = await fetch(world.page + path, { ...init, headers: { "X-Forwarded-Proto": "https", ...init?.headers } });
   return { res, body: await res.text() };
 };
 
@@ -81,7 +82,7 @@ describe("the profile page against a local relay", () => {
   });
 
   it("answers 404 for what is not a key, 405 for anything but GET, and HEAD without a body", async () => {
-    assert.equal((await get(world, "/")).res.status, 404);
+    assert.equal((await get(world, "/favicon.ico")).res.status, 404);
     assert.equal((await get(world, "/npub1notakey")).res.status, 404);
     assert.equal((await get(world, `/${npub.slice(0, -1)}q`)).res.status, 404);
     assert.equal((await get(world, `/${npub}/other`)).res.status, 404);
@@ -131,7 +132,7 @@ describe("the profile page against a local relay", () => {
     for (const target of [`/${npub}#${token}`, `/${npub}%23${token}`, `/page.js#${token}`]) {
       const raw = await new Promise<string>((resolve, reject) => {
         const { port } = new URL(world.page);
-        const socket = connect(Number(port), "127.0.0.1", () => socket.end(`GET ${target} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n`));
+        const socket = connect(Number(port), "127.0.0.1", () => socket.end(`GET ${target} HTTP/1.1\r\nHost: localhost\r\nX-Forwarded-Proto: https\r\nConnection: close\r\n\r\n`));
         let answer = "";
         socket.on("data", (chunk) => (answer += chunk.toString()));
         socket.on("end", () => resolve(answer));

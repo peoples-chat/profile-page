@@ -5,6 +5,8 @@
 // GET /npub1…/photo          the profile photo, fetched by the page so that visitors never contact the photo's host
 // GET /.well-known/…         the files that let the apps claim on.peoples.chat links, once their variables are set
 // GET /page.css, /page.js, /favicon.svg
+// GET /, /index.html         301 to peoples.chat (ROOT_REDIRECT)
+// anything over plain http   301 to the same address on https, once PUBLIC_ORIGIN is https
 //
 // It stores nothing. Profiles are kept in memory for a few minutes, for as long as the process lives; a cache in front
 // (Cache-Control below) does the real caching. Only web-standard APIs (fetch, WebSocket, Request, Response).
@@ -56,6 +58,17 @@ export function createHandler(config: Config): Handler {
   async function route(req: Request): Promise<Response> {
     if (req.method !== "GET" && req.method !== "HEAD") return text(405, en.onlyGet, { Allow: "GET, HEAD" });
     const url = new URL(req.url);
+    // The page has no home of its own: its root leads to peoples.chat, in one step even from plain http.
+    if (url.pathname === "/" || url.pathname === "/index.html") return redirect(config.rootRedirect);
+    if (config.origin.startsWith("https://") && schemeOf(req, url) === "http") {
+      // Same host (without a port, which belonged to http), path and query. The part after # is not here: browsers
+      // never send it, and keep it across the redirect themselves.
+      const secure = new URL(url);
+      secure.protocol = "https:";
+      secure.port = "";
+      secure.hash = "";
+      return redirect(secure.href, { Vary: "X-Forwarded-Proto" });
+    }
     switch (url.pathname) {
       case "/.well-known/assetlinks.json":
         return wellKnown(assetLinks(config));
@@ -144,7 +157,21 @@ async function readAtMost(stream: ReadableStream<Uint8Array>, max: number): Prom
   return body;
 }
 
-/** Android App Links: the app's id and its signing certificate's SHA-256. */
+/**
+ * How the visitor reached us: `X-Forwarded-Proto` when a proxy or CDN in front sets it (Bunny does; the first value
+ * is the visitor's own), else the request's own URL.
+ */
+function schemeOf(req: Request, url: URL): "http" | "https" | undefined {
+  const forwarded = req.headers.get("x-forwarded-proto")?.split(",")[0]!.trim().toLowerCase();
+  const scheme = forwarded || url.protocol.slice(0, -1);
+  return scheme === "http" || scheme === "https" ? scheme : undefined;
+}
+
+/** A permanent redirect, cached only as long as a page (`max-age=300`), so that a mistake does not stick for long. */
+const redirect = (location: string, headers: Record<string, string> = {}) =>
+  new Response(null, { status: 301, headers: { Location: location, "Cache-Control": "public, max-age=300", ...headers } });
+
+/** Android App Links:the app's id and its signing certificate's SHA-256. */
 export function assetLinks(config: Config): unknown {
   if (!config.androidCertSha256) return undefined;
   return [

@@ -26,6 +26,8 @@ export type Config = {
   getApp: string;
   /** Where they lead on each platform, once Brian has said (`GET_APP_IOS` and so on). */
   getAppBy: Partial<Record<Platform, string>>;
+  /** Where `/` and `/index.html` lead: the page has no home of its own (`ROOT_REDIRECT`). */
+  rootRedirect: string;
   appId: string;
   /** For `/.well-known/assetlinks.json`: the SHA-256 of the Android signing certificate. */
   androidCertSha256?: string;
@@ -63,6 +65,7 @@ export function configFromEnv(env: Env): Config {
     relays: relays.length ? relays : DEFAULT_RELAYS,
     getApp: httpsUrl(env.GET_APP) ?? "https://peoples.chat/",
     getAppBy,
+    rootRedirect: httpsUrl(env.ROOT_REDIRECT) ?? "https://peoples.chat/",
     appId: env.APP_ID || DEFAULT_APP_ID,
     androidCertSha256: /^([0-9A-F]{2}:){31}[0-9A-F]{2}$/i.test(env.ANDROID_CERT_SHA256 ?? "") ? env.ANDROID_CERT_SHA256!.toUpperCase() : undefined,
     appleTeamId: /^[A-Z0-9]{10}$/.test(env.APPLE_TEAM_ID ?? "") ? env.APPLE_TEAM_ID : undefined,

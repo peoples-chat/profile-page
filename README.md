@@ -19,6 +19,27 @@ is the `profile-page/` folder of the app's repository, and nothing in it depends
 | `/.well-known/assetlinks.json` | Android App Links, once `ANDROID_CERT_SHA256` is set; 404 until then. |
 | `/.well-known/apple-app-site-association` | iOS universal links, once `APPLE_TEAM_ID` is set; 404 until then. |
 | `/page.css`, `/page.js`, `/favicon.svg` | The page's style, script and icon. Nothing is loaded from another host. |
+| `/`, `/index.html` | `301` to `https://peoples.chat/` (`ROOT_REDIRECT`). The page has no home of its own. |
+| Anything over plain `http://` | `301` to the same address on `https://`, once `PUBLIC_ORIGIN` is `https://`. See [Redirects](#redirects). |
+
+### Redirects
+
+The page makes its redirects itself, in `handle()`, so that they are the same under Node and as a Bunny script and
+need no setting on the pull zone.
+
+- **http to https.** A link typed or pasted without `https://`, or an old one, should still open the profile, and an
+  invite should not travel in the clear. So a request that came over plain http gets a `301` to the same host, path
+  and query on `https://` (the standard port; an http port is dropped). The scheme is the one in `X-Forwarded-Proto`
+  when a CDN or proxy in front sets it (Bunny does; its first value counts), else the request's own. This happens only
+  when `PUBLIC_ORIGIN` is an `https://` origin, so that `npm start` and `npm run dev` on `http://localhost` keep working.
+  `/.well-known/` files are redirected from http too, never from https: the apps fetch them over https, where they
+  answer as before (404 until set).
+- **`/` to peoples.chat.** `on.peoples.chat` only holds profiles; someone who opens it bare wants the app's site. In
+  one step, also from http.
+- **The `#…` part** (an invitation token) is never in a redirect: browsers do not send it, so the server cannot see it,
+  and a browser keeps it across a redirect by itself. `test/browser.test.ts` follows one over real TLS.
+- Redirects carry `Cache-Control: public, max-age=300`, as the pages, so that a mistake does not stick in browsers for
+  long, and `Vary: X-Forwarded-Proto` on the one to https. There is no `Strict-Transport-Security` header yet.
 
 A profile counts only when its event id and Schnorr signature check out (`src/nostr.ts`), so a relay cannot hand out a
 made-up profile for someone's key. Names and about texts are shown as plain text, cleaned as White Noise cleans them
@@ -57,7 +78,8 @@ All are environment variables; on Bunny they are the script's variables and secr
 | Variable | Default | What |
 | --- | --- | --- |
 | `RELAYS` | The app's account relays: `relay.us.whitenoise.chat`, `relay.eu.whitenoise.chat`, `nos.lol`, `relay.primal.net`, `whitenoise.nostrdev.com`, `relay.peoples.chat` | Comma-separated `wss://` addresses to ask for profiles |
-| `PUBLIC_ORIGIN` | `https://on.peoples.chat` | The page's own address, for the Open Graph tags |
+| `PUBLIC_ORIGIN` | `https://on.peoples.chat` | The page's own address, for the Open Graph tags. When it is `https://`, plain http is redirected to https (`npm start` and `npm run dev` set it to `http://localhost:<port>`) |
+| `ROOT_REDIRECT` | `https://peoples.chat/` | Where `/` and `/index.html` lead. Only an `https://` address counts |
 | `GET_APP` | `https://peoples.chat/` | Where "Get the app" and "Get peoples.chat" lead when no platform's variable is set, and without script |
 | `GET_APP_IOS`, `GET_APP_ANDROID`, `GET_APP_MACOS`, `GET_APP_WINDOWS`, `GET_APP_LINUX` | unset | Where they lead on each platform, chosen by the page's script from the browser. Brian decides these |
 | `ANDROID_CERT_SHA256` | unset | The SHA-256 of the Android signing certificate (`AA:BB:…`, 32 bytes) |
@@ -75,8 +97,12 @@ Deploying is its own card (#369 and #370 in the app's repository); this is what 
   file, so bundle it first, for example `npx esbuild src/bunny.ts --bundle --format=esm --outfile=dist/bunny.js`, and
   paste or upload `dist/bunny.js`. Give the script its own pull zone with the hostname `on.peoples.chat`, set the
   variables above, and turn the pull zone's access log off. Spike #177 found the one thing not yet tried on Bunny:
-  whether a script can open a WebSocket out to a relay.
-- **A server.** `node src/serve.ts` behind a TLS proxy (Caddy, nginx) that forwards to `127.0.0.1:8787`.
+  whether a script can open a WebSocket out to a relay. **No Bunny redirect rule is needed** (no edge rule, no "Force
+  SSL"): the script redirects http to https and `/` to peoples.chat itself ([Redirects](#redirects)), from the
+  `X-Forwarded-Proto` Bunny sets. Leave `PUBLIC_ORIGIN` at `https://on.peoples.chat`.
+- **A server.** `node src/serve.ts` behind a TLS proxy (Caddy, nginx) that forwards to `127.0.0.1:8787`, and plain
+  http too, with `X-Forwarded-Proto` set: Caddy sets it by itself; nginx needs
+  `proxy_set_header X-Forwarded-Proto $scheme;`, or every https request would be redirected to itself.
 - **DNS.** A `CNAME` from `on.peoples.chat` to the pull zone, or an `A` record to the server.
 
 ## What the host sees

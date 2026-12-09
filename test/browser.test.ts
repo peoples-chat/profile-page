@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // The page's script in a real browser, against the local relay: the invite face appears only with a token after #,
-// "I already have it" carries that token to the app, Copy copies the key, and "Get the app" follows the platform.
+// "I already have it" carries that token to the app, Copy copies the key, "Get the app" follows the platform, and the
+// token survives the redirect from http to https.
 import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
 import type { Browser, Page } from "playwright";
 import { launch } from "./browser.ts";
 import { EMIL, npubOf, startWorld } from "./fixtures.ts";
+import { startTlsFront } from "./tls.ts";
 
 type World = Awaited<ReturnType<typeof startWorld>>;
 
@@ -96,6 +98,36 @@ describe("the page in a browser", () => {
       assert.equal(await page.getByTestId("invite-get-app").getAttribute("href"), expected, userAgent);
       assert.equal(await page.getByTestId("get-app").getAttribute("href"), expected, userAgent);
       await page.context().close();
+    }
+  });
+
+  it("keeps the token after # across the redirect from http to https, which the server never sees", async () => {
+    // A page whose PUBLIC_ORIGIN is https redirects plain http to https on the same host and the standard port. Here
+    // the host is on.peoples.test, which this browser alone resolves to this machine: its port 443 to an https front
+    // that forwards to the page as Bunny does (test/tls.ts). The browser follows the redirect, and keeps the # part,
+    // by itself: the page's Location has none, and neither server ever sees the token.
+    const secure = await startWorld({ env: { PUBLIC_ORIGIN: "https://on.peoples.chat" } });
+    const front = await startTlsFront(secure.page);
+    const rules = `MAP on.peoples.test:443 127.0.0.1:${front.port}, MAP on.peoples.test 127.0.0.1`;
+    const own = await launch({ args: [`--host-resolver-rules=${rules}`] });
+    try {
+      const page = await own.newPage({ ignoreHTTPSErrors: true, viewport: { width: 390, height: 844 } });
+      page.on("pageerror", (error) => errors.push(error.message));
+      const http = `http://on.peoples.test:${new URL(secure.page).port}/${npub}?ref=chat`;
+      const response = await page.goto(`${http}#tok_EN-1`);
+      const redirect = await response!.request().redirectedFrom()!.response();
+      assert.equal(redirect!.status(), 301);
+      assert.equal(await redirect!.headerValue("location"), `https://on.peoples.test/${npub}?ref=chat`);
+      assert.equal(response!.status(), 200);
+      assert.equal(page.url(), `https://on.peoples.test/${npub}?ref=chat#tok_EN-1`);
+      await page.getByTestId("invite").waitFor();
+      assert.equal(await page.getByTestId("invite-open").getAttribute("href"), `peopleschat://${npub}#tok_EN-1`);
+      assert.equal(front.seen[0], `/${npub}?ref=chat`);
+      assert.ok(front.seen.every((path) => !path.includes("tok_EN-1")), front.seen.join(" "));
+    } finally {
+      await own.close();
+      await front.stop();
+      await secure.stop();
     }
   });
 
