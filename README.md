@@ -18,7 +18,7 @@ is the `profile-page/` folder of the app's repository, and nothing in it depends
 | Both faces | "Privacy and terms", a small link at the foot of the page, to `/privacy`. |
 | `/privacy` | The privacy and terms note: what the page shows, what it fetches (naming the relays in `RELAYS`), what the server sees (and that neither the page nor its host keeps access logs), no tracking, who runs it (the Alexandra Institute; ping@peoples.chat; the source, AGPL-3.0) and a link to the terms on the website, `https://peoples.chat/terms`. Plain HTML, no script, `noindex`. Its words are in `src/strings.ts` (`en.privacy`); Brian reviews them before they go live, and its "Last changed" line changes with them. |
 | `/npub1…/photo` | The profile's photo, fetched by the page, so that the visitor never contacts the photo's host. |
-| `/.well-known/assetlinks.json` | Android App Links for each key in `ANDROID_CERT_SHA256` (Play's app signing key and the upload key), once it is set; 404 until then. |
+| `/.well-known/assetlinks.json` | Android App Links for each key in `ANDROID_CERT_SHA256` (Play's app signing key and the upload key), once it is set; 404 until then. The one statement also carries the paths in `ANDROID_LINK_PATHS` as a Dynamic App Links relation extension. See [Android App Links](#android-app-links). |
 | `/.well-known/apple-app-site-association` | iOS universal links, once `APPLE_TEAM_ID` is set; 404 until then. |
 | `/page.<version>.css`, `/page.<version>.js`, `/favicon.<version>.svg` | The page's style, script and icon, under the names the page links: `<version>` is the first 10 hex digits of the file's SHA-256, worked out once when the page starts. The current version is cached for a year (`public, max-age=31536000, immutable`); an old or unknown version gets the current file, cached for an hour, so that a page cached before a deploy keeps working. Nothing is loaded from another host. |
 | `/page.css`, `/page.js`, `/favicon.svg` | The same files without a version, cached for an hour. The page no longer links them. |
@@ -43,6 +43,27 @@ need no setting on the pull zone.
   and a browser keeps it across a redirect by itself. `test/browser.test.ts` follows one over real TLS.
 - Redirects carry `Cache-Control: public, max-age=300`, as the pages, so that a mistake does not stick in browsers for
   long, and `Vary: X-Forwarded-Proto` on the one to https. There is no `Strict-Transport-Security` header yet.
+
+### Android App Links
+
+`assetlinks.json` holds one statement: the relation `delegate_permission/common.handle_all_urls`, and the target, the
+app (`APP_ID`) with each key in `ANDROID_CERT_SHA256`. Unless `ANDROID_LINK_PATHS` is set empty, the statement also
+carries the paths the app takes on this host, as a relation extension:
+
+```json
+"relation_extensions": {
+  "delegate_permission/common.handle_all_urls": {
+    "dynamic_app_link_components": [{ "/": "/npub1*" }, { "/": "/nprofile1*" }]
+  }
+}
+```
+
+**What it is for.** Newer Android verifiers (the ones that know Dynamic App Links) can read the paths a site allows
+from the site itself, next to the paths in the app's manifest. Android 16 on the lab Pixel did not verify
+`on.peoples.chat` while the statement had none (`pm get-app-links`: `1024`), so the extension is there for that
+verifier (#461). **Older verifiers ignore the field** and still go by the relation, the target and the app's manifest,
+so it changes nothing for them. Keep `ANDROID_LINK_PATHS` in step with the app's manifest. It is an experiment: if the
+Pixel still says `1024` with it, it stays (it is harmless) and the cause is elsewhere.
 
 A profile counts only when its event id and Schnorr signature check out (`src/nostr.ts`), so a relay cannot hand out a
 made-up profile for someone's key. Names and about texts are shown as plain text, cleaned as White Noise cleans them
@@ -86,6 +107,7 @@ All are environment variables; on Bunny they are the script's variables and secr
 | `GET_APP` | `https://peoples.chat/` | Where "Get the app" and "Get peoples.chat" lead when no platform's variable is set, and without script |
 | `GET_APP_IOS`, `GET_APP_ANDROID`, `GET_APP_MACOS`, `GET_APP_WINDOWS`, `GET_APP_LINUX` | unset | Where they lead on each platform, chosen by the page's script from the browser. Brian decides these |
 | `ANDROID_CERT_SHA256` | unset | The SHA-256 of each Android signing certificate (`AA:BB:…`, 32 bytes), comma-separated. List both: the **app signing key**, which Google Play signs the app with when it installs it from Play, and the **upload key**, which signs the APKs we build and install ourselves. Both are in the Play Console under Test and release > App integrity (App signing tab: "App signing key certificate" and "Upload key certificate", SHA-256). `assetlinks.json` lists them in this order, upper case, without duplicates. One entry that is not 32 bytes makes the whole setting invalid (404, as unset), so that a typo never publishes half a list |
+| `ANDROID_LINK_PATHS` | `/npub1*,/nprofile1*` | The paths the app takes, comma-separated, as in the app's manifest, for the Dynamic App Links extension in `assetlinks.json` ([Android App Links](#android-app-links)). Each starts with `/`; `*` matches anything. Set empty for no extension. One entry that is not a path (an empty one, or one with a space, `?`, `#` or a quote) makes the whole setting count as empty, so that a typo never publishes half a list. `apple-app-site-association` keeps its own two paths |
 | `APPLE_TEAM_ID` | unset | The Apple developer team ID (10 characters) |
 | `APP_ID` | `dk.alexandra.peoples.chat` | The app's id on Android and iOS |
 | `RELAY_TIMEOUT_MS` | `2500` | The longest a page waits for relays (at most 10 000) |

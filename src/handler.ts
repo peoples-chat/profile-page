@@ -196,15 +196,25 @@ function schemeOf(req: Request, url: URL): "http" | "https" | undefined {
 const redirect = (location: string, headers: Record<string, string> = {}) =>
   new Response(null, { status: 301, headers: { Location: location, "Cache-Control": "public, max-age=300", ...headers } });
 
-/** Android App Links: the app's id and the SHA-256 of each certificate it is signed with (Play's and the upload key). */
+const HANDLE_ALL_URLS = "delegate_permission/common.handle_all_urls";
+
+/**
+ * Android App Links: the app's id and the SHA-256 of each certificate it is signed with (Play's and the upload key).
+ * With `ANDROID_LINK_PATHS`, also the paths the app takes, as a Dynamic App Links relation extension, for the newer
+ * verifier (#461); older verifiers ignore the field.
+ */
 export function assetLinks(config: Config): unknown {
   if (!config.androidCertSha256.length) return undefined;
-  return [
-    {
-      relation: ["delegate_permission/common.handle_all_urls"],
-      target: { namespace: "android_app", package_name: config.appId, sha256_cert_fingerprints: config.androidCertSha256 },
-    },
-  ];
+  const statement: Record<string, unknown> = {
+    relation: [HANDLE_ALL_URLS],
+    target: { namespace: "android_app", package_name: config.appId, sha256_cert_fingerprints: config.androidCertSha256 },
+  };
+  if (config.androidLinkPaths.length) {
+    statement.relation_extensions = {
+      [HANDLE_ALL_URLS]: { dynamic_app_link_components: config.androidLinkPaths.map((path) => ({ "/": path })) },
+    };
+  }
+  return [statement];
 }
 
 /** iOS universal links for the paths the app reads, `/npub1…` and `/nprofile1…`. */

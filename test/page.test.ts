@@ -245,6 +245,10 @@ describe("the app's files under /.well-known", () => {
         {
           relation: ["delegate_permission/common.handle_all_urls"],
           target: { namespace: "android_app", package_name: "dk.alexandra.peoples.chat", sha256_cert_fingerprints: [sha] },
+          // ANDROID_LINK_PATHS's default (#461; test/assetlinks.test.ts).
+          relation_extensions: {
+            "delegate_permission/common.handle_all_urls": { dynamic_app_link_components: [{ "/": "/npub1*" }, { "/": "/nprofile1*" }] },
+          },
         },
       ]);
       const apple = await get(world, "/.well-known/apple-app-site-association");

@@ -34,6 +34,11 @@ export type Config = {
    * and the upload key), upper case, in the order given, without duplicates. Empty when unset or invalid.
    */
   androidCertSha256: string[];
+  /**
+   * For `/.well-known/assetlinks.json`: the paths the app takes, as Dynamic App Links components (`/npub1*`), for the
+   * newer Android verifier (`ANDROID_LINK_PATHS`). Empty when set empty or invalid: then the statement has no extension.
+   */
+  androidLinkPaths: string[];
   /** For `/.well-known/apple-app-site-association`. */
   appleTeamId?: string;
   /** Photos only from https, except in tests and local runs that serve them from this machine. */
@@ -66,6 +71,25 @@ export function certFingerprints(value: string | undefined): string[] {
   return [...new Set(fingerprints)];
 }
 
+/** The paths in the app's manifest for `on.peoples.chat`, and in `apple-app-site-association`. */
+export const DEFAULT_ANDROID_LINK_PATHS = ["/npub1*", "/nprofile1*"];
+
+/** A path pattern as Dynamic App Links take it: starts with `/`, no spaces, quotes, `?` or `#`. */
+const LINK_PATH = /^\/[^\s"'?#\\]*$/;
+
+/**
+ * `ANDROID_LINK_PATHS`: path patterns separated by commas, spaces around them allowed. Unset gives the default; set but
+ * blank gives none. One entry that is not a path (an empty one included) makes the whole setting none, as with
+ * `ANDROID_CERT_SHA256`, so that a typo never publishes half a list.
+ */
+export function linkPaths(value: string | undefined): string[] {
+  if (value === undefined) return DEFAULT_ANDROID_LINK_PATHS;
+  if (!value.trim()) return [];
+  const paths = value.split(",").map((entry) => entry.trim());
+  if (!paths.every((path) => LINK_PATH.test(path))) return [];
+  return [...new Set(paths)];
+}
+
 export function configFromEnv(env: Env): Config {
   const relays = (env.RELAYS ?? "")
     .split(",")
@@ -85,6 +109,7 @@ export function configFromEnv(env: Env): Config {
     rootRedirect: httpsUrl(env.ROOT_REDIRECT) ?? "https://peoples.chat/",
     appId: env.APP_ID || DEFAULT_APP_ID,
     androidCertSha256: certFingerprints(env.ANDROID_CERT_SHA256),
+    androidLinkPaths: linkPaths(env.ANDROID_LINK_PATHS),
     appleTeamId: /^[A-Z0-9]{10}$/.test(env.APPLE_TEAM_ID ?? "") ? env.APPLE_TEAM_ID : undefined,
     allowHttpPhotos: env.ALLOW_HTTP_PHOTOS === "1",
     timeoutMs: Number.isFinite(timeout) && timeout > 0 ? Math.min(timeout, 10_000) : 2500,
